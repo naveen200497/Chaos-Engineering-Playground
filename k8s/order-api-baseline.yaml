@@ -1,0 +1,62 @@
+# BASELINE deployment (deliberately unhardened for "before" experiments)
+# 1 replica, no probes, no HPA, no retries/circuit breaker
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-api
+  namespace: chaos-playground
+  labels:
+    app: order-api
+    profile: baseline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-api
+  template:
+    metadata:
+      labels:
+        app: order-api
+        profile: baseline
+    spec:
+      containers:
+        - name: order-api
+          image: ghcr.io/naveen200497/chaos-order-api:latest
+          ports:
+            - containerPort: 8001
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: chaos-playground-secrets
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: chaos-playground-config
+                  key: REDIS_URL
+            - name: RESILIENCE_PROFILE
+              value: "baseline"
+            - name: RETRY_ENABLED
+              value: "false"
+            - name: CIRCUIT_BREAKER_ENABLED
+              value: "false"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-api
+  namespace: chaos-playground
+spec:
+  selector:
+    app: order-api
+  ports:
+    - port: 8001
+      targetPort: 8001

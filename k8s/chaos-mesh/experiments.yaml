@@ -1,0 +1,91 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: order-api-pod-kill
+  namespace: chaos-playground
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces:
+      - chaos-playground
+    labelSelectors:
+      app: order-api
+  gracePeriod: 0
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: order-api-network-latency
+  namespace: chaos-playground
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces:
+      - chaos-playground
+    labelSelectors:
+      app: order-api
+  delay:
+    latency: "450ms"
+    jitter: "80ms"
+  duration: "30s"
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: order-api-cpu-stress
+  namespace: chaos-playground
+spec:
+  mode: one
+  selector:
+    namespaces:
+      - chaos-playground
+    labelSelectors:
+      app: order-api
+  stressors:
+    cpu:
+      workers: 2
+      load: 85
+  duration: "30s"
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: order-api-memory-stress
+  namespace: chaos-playground
+spec:
+  mode: one
+  selector:
+    namespaces:
+      - chaos-playground
+    labelSelectors:
+      app: order-api
+  stressors:
+    memory:
+      workers: 1
+      size: "64MB"
+  duration: "30s"
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: order-api-db-partition
+  namespace: chaos-playground
+spec:
+  action: partition
+  mode: all
+  selector:
+    namespaces:
+      - chaos-playground
+    labelSelectors:
+      app: order-api
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces:
+        - chaos-playground
+      labelSelectors:
+        app: postgres
+  duration: "30s"

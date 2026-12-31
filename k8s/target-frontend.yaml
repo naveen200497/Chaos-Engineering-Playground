@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: target-frontend
+  namespace: chaos-playground
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: target-frontend
+  template:
+    metadata:
+      labels:
+        app: target-frontend
+    spec:
+      containers:
+        - name: target-frontend
+          image: ghcr.io/naveen200497/chaos-target-frontend:latest
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: target-frontend
+  namespace: chaos-playground
+spec:
+  selector:
+    app: target-frontend
+  ports:
+    - port: 80
+      targetPort: 80

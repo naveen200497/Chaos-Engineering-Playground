@@ -1,0 +1,44 @@
+groups:
+  - name: chaos_resilience_alerts
+    rules:
+      - alert: OrderApiHighErrorRate
+        expr: |
+          (
+            sum(rate(order_api_requests_total{status_code=~"5.."}[1m]))
+            /
+            clamp_min(sum(rate(order_api_requests_total[1m])), 0.001)
+          ) > 0.05
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Order API error rate exceeded 5%"
+          description: "5xx error ratio has been above 5% for 15 seconds. Inspect active chaos fault or Recovery Advisor."
+
+      - alert: OrderApiHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(order_api_request_duration_seconds_bucket[1m])) by (le)) > 0.5
+        for: 20s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Order API P95 latency above 500ms"
+          description: "P95 request duration has exceeded 500ms for 20s."
+
+      - alert: OrderApiNotReady
+        expr: order_api_ready == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Order API pod is not ready"
+          description: "Readiness gauge reported 0 for at least 10s."
+
+      - alert: SlowRecoveryDetected
+        expr: chaos_last_mttr_seconds > 10
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow recovery detected (MTTR > 10s)"
+          description: "The most recent chaos experiment recorded MTTR above 10s. Review Recovery Advisor suggestions."

@@ -1,0 +1,114 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chaos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chaospass}
+      POSTGRES_DB: ${POSTGRES_DB:-orders_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chaos} -d ${POSTGRES_DB:-orders_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  order-api:
+    build:
+      context: ./services/order-api
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-chaos}:${POSTGRES_PASSWORD:-chaospass}@postgres:5432/${POSTGRES_DB:-orders_db}
+      REDIS_URL: redis://redis:6379/0
+      RESILIENCE_PROFILE: ${RESILIENCE_PROFILE:-baseline}
+      CHAOS_HOOKS_ENABLED: "true"
+      POD_NAME: order-api-compose-1
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  target-frontend:
+    build:
+      context: ./services/target-frontend
+    ports:
+      - "3001:80"
+    depends_on:
+      - order-api
+
+  chaos-api:
+    build:
+      context: ./services/chaos-api
+    environment:
+      ORDER_API_URL: http://order-api:8001
+      CHAOS_DRIVER: ${CHAOS_DRIVER:-http-hooks}
+      CHAOS_DB_PATH: /data/chaos_playground.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - chaos_data:/data
+    depends_on:
+      - order-api
+
+  chaos-dashboard:
+    build:
+      context: ./services/chaos-dashboard
+    ports:
+      - "3000:80"
+    depends_on:
+      - chaos-api
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    depends_on:
+      - order-api
+      - chaos-api
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3002:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+  locust:
+    image: locustio/locust:2.32.5
+    command: -f /mnt/locust/locustfile.py --host http://order-api:8001
+    ports:
+      - "8089:8089"
+    volumes:
+      - ./load-testing:/mnt/locust:ro
+    depends_on:
+      - order-api
+    profiles:
+      - loadtest
+
+volumes:
+  postgres_data:
+  chaos_data:

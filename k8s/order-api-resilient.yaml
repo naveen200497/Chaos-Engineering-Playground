@@ -1,0 +1,121 @@
+# RESILIENT deployment ("after" self-healing configuration)
+# 3 replicas, 5s readiness/liveness probes, HPA (2-6), retries & circuit breaker
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-api
+  namespace: chaos-playground
+  labels:
+    app: order-api
+    profile: resilient
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: order-api
+  template:
+    metadata:
+      labels:
+        app: order-api
+        profile: resilient
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "8001"
+    spec:
+      containers:
+        - name: order-api
+          image: ghcr.io/naveen200497/chaos-order-api:latest
+          ports:
+            - containerPort: 8001
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: chaos-playground-secrets
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: chaos-playground-config
+                  key: REDIS_URL
+            - name: RESILIENCE_PROFILE
+              value: "resilient"
+            - name: REPLICAS
+              value: "3"
+            - name: HEALTH_CHECK_INTERVAL_S
+              value: "5"
+            - name: LIVENESS_PROBE_ENABLED
+              value: "true"
+            - name: READINESS_PROBE_ENABLED
+              value: "true"
+            - name: HPA_ENABLED
+              value: "true"
+            - name: RETRY_ENABLED
+              value: "true"
+            - name: MAX_RETRIES
+              value: "3"
+            - name: TIMEOUT_MS
+              value: "1500"
+            - name: CIRCUIT_BREAKER_ENABLED
+              value: "true"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8001
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8001
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: order-api-hpa
+  namespace: chaos-playground
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: order-api
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-api
+  namespace: chaos-playground
+spec:
+  selector:
+    app: order-api
+  ports:
+    - port: 8001
+      targetPort: 8001

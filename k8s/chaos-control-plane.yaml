@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chaos-api-sa
+  namespace: chaos-playground
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chaos-api-role
+  namespace: chaos-playground
+rules:
+  - apiGroups: ["chaos-mesh.org"]
+    resources: ["podchaos", "networkchaos", "stresschaos"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chaos-api-rolebinding
+  namespace: chaos-playground
+subjects:
+  - kind: ServiceAccount
+    name: chaos-api-sa
+    namespace: chaos-playground
+roleRef:
+  kind: Role
+  name: chaos-api-role
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-api
+  namespace: chaos-playground
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chaos-api
+  template:
+    metadata:
+      labels:
+        app: chaos-api
+    spec:
+      serviceAccountName: chaos-api-sa
+      containers:
+        - name: chaos-api
+          image: ghcr.io/naveen200497/chaos-api:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: ORDER_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: chaos-playground-config
+                  key: ORDER_API_URL
+            - name: K8S_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: chaos-playground-config
+                  key: K8S_NAMESPACE
+            - name: CHAOS_DRIVER
+              value: "http-hooks" # Switch to "chaos-mesh" once Chaos Mesh Helm chart is installed
+            - name: CHAOS_DB_PATH
+              value: /data/chaos_playground.db
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chaos-api
+  namespace: chaos-playground
+spec:
+  selector:
+    app: chaos-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chaos-dashboard
+  namespace: chaos-playground
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chaos-dashboard
+  template:
+    metadata:
+      labels:
+        app: chaos-dashboard
+    spec:
+      containers:
+        - name: chaos-dashboard
+          image: ghcr.io/naveen200497/chaos-dashboard:latest
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chaos-dashboard
+  namespace: chaos-playground
+spec:
+  selector:
+    app: chaos-dashboard
+  ports:
+    - port: 80
+      targetPort: 80
